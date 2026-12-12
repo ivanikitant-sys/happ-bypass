@@ -3,7 +3,6 @@ import base64
 import re
 from urllib.parse import urlparse, parse_qs
 
-# Полные и рабочие ссылки на открытые базы конфигураций под РФ
 SOURCES = [
     "https://githubusercontent.com",
     "https://githubusercontent.com",
@@ -11,7 +10,6 @@ SOURCES = [
     "https://githubusercontent.com"
 ]
 
-# Разрешенные российские и базовые домены (SNI) для обхода белых списков
 PRIORITY_SNI = [
     "yandex", "ya.ru", "vk.com", "vk.ru", "mail.ru", "sber", 
     "gosuslugi", "ozon", "wildberries", "avito", "tinkoff", 
@@ -29,7 +27,6 @@ def main():
             with urllib.request.urlopen(req, timeout=20) as resp:
                 text = resp.read().decode('utf-8', errors='ignore').strip()
                 
-                # Если источник в Base64 — декодируем
                 if "vless://" not in text:
                     try:
                         text = base64.b64decode(text).decode('utf-8', errors='ignore')
@@ -41,7 +38,6 @@ def main():
                     if not line.startswith("vless://"):
                         continue
                     
-                    # Убираем дубликаты по базовой части ссылки
                     base_part = line.split("#")[0]
                     if base_part in seen:
                         continue
@@ -60,20 +56,18 @@ def main():
                     except Exception:
                         continue
         except Exception as e:
-            print(f"Не удалось загрузить {url}: {e}")
+            print(f"Ошибка загрузки {url}: {e}")
 
-    # Собираем итоговый список: сначала до 40 ключей под белые списки, затем до 20 обычных Reality
     final_links = whitelist_links[:40] + other_reality_links[:20]
 
     if not final_links:
-        print("ВНИМАНИЕ: Ссылки не найдены ни в одном источнике!")
+        print("Ссылки не найдены!")
         return
 
-    # Записываем открытым текстом построчно — Happ читает этот формат без ошибки 39
     with open("sub.txt", "w", encoding="utf-8") as f:
         f.write("\n".join(final_links))
     
-    print(f"Успешно сохранено: {len(whitelist_links[:40])} для белых списков и {len(other_reality_links[:20])} резервных.")
+    print(f"Успешно сохранено: {len(final_links)} серверов.")
 
 if __name__ == "__main__":
     main()
