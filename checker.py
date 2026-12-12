@@ -5,7 +5,7 @@ import re
 from urllib.parse import urlparse, parse_qs
 from concurrent.futures import ThreadPoolExecutor
 
-# Открытые базы конфигураций для РФ
+# Рабочие открытые источники
 SOURCES = [
     "https://githubusercontent.com",
     "https://githubusercontent.com",
@@ -13,12 +13,7 @@ SOURCES = [
     "https://githubusercontent.com"
 ]
 
-# Разрешенные SNI (маскировка под белые списки)
-ALLOWED_SNI_KEYWORDS = [
-    "yandex", "vk.com", "mail.ru", "sber", "gosuslugi", 
-    "ozon", "wildberries", "avito", "tinkoff", "microsoft", 
-    "apple", "cloudflare", "samsung", "google", "ok.ru", "dzen"
-]
+PRIORITY_SNI = ["yandex", "vk.com", "mail.ru", "sber", "gosuslugi", "microsoft", "apple", "cloudflare", "google"]
 
 def check_tcp(link):
     try:
@@ -26,19 +21,13 @@ def check_tcp(link):
         host = parsed.hostname
         port = parsed.port or 443
         params = parse_qs(parsed.query)
-        
-        # Проверяем наличие Reality и подходящего SNI
-        if params.get("security", [""])[0] != "reality":
-            return None
-            
         sni = params.get("sni", [""])[0].lower()
-        if not any(kw in sni for kw in ALLOWED_SNI_KEYWORDS):
-            return None
 
-        # Проверяем доступность порта сервера (таймаут 2 сек)
         with socket.create_connection((host, port), timeout=2):
-            clean_link = re.sub(r'#.*$', '', link) + f"#Bypass-{sni[:12]}"
-            return clean_link
+            is_priority = any(kw in sni for kw in PRIORITY_SNI)
+            tag = f"RU-WhiteList-{sni[:10]}" if is_priority else f"VLESS-{sni[:10] or 'Node'}"
+            clean_link = re.sub(r'#.*$', '', link) + f"#{tag}"
+            return (0 if is_priority else 1, clean_link)
     except Exception:
         return None
 
@@ -59,32 +48,31 @@ def main():
                     if line.startswith("vless://"):
                         raw_links.add(line)
         except Exception as e:
-            print(f"Ошибка источника {url}: {e}")
+            print(f"Ошибка {url}: {e}")
 
-    print(f"Найдено сырых ссылок: {len(raw_links)}. Начинаю проверку...")
-
-    # Многопоточная проверка серверов
-    working_links = []
+    working = []
     with ThreadPoolExecutor(max_workers=40) as executor:
-        results = executor.map(check_tcp, list(raw_links)[:1500])
-        for res in results:
+        for res in executor.map(check_tcp, list(raw_links)[:1000]):
             if res:
-                working_links.append(res)
-            if len(working_links) >= 40: # Берем 40 лучших живых серверов
+                working.append(res)
+            if len(working) >= 50:
                 break
 
-    # Формируем профиль для Happ
-    header = (
-        "#profile-title: RU-WhiteList-Auto\n"
-        "#profile-update-interval: 3\n"
-        "#support-url: https://github.com"
-    )
-    final_payload = header + "\n".join(working_links)
-    encoded = base64.b64encode(final_payload.encode('utf-8')).decode('utf-8')
+    # Сортируем: сначала серверы с белыми списками, потом остальные
+    working.sort(key=lambda x: x[0])
+    final_links = [x[1] for x in working]
+
+    if not final_links:
+        print("Серверы не найдены!")
+        return
+
+    header = "#profile-title: Auto-VPN-RU\n#profile-update-interval: 3\n"
+    payload = header + "\n".join(final_links)
+    encoded = base64.b64encode(payload.encode('utf-8')).decode('utf-8')
 
     with open("sub.txt", "w", encoding="utf-8") as f:
         f.write(encoded)
-    print(f"Готово! Живых серверов сохранено: {len(working_links)}")
+    print(f"Сохранено серверов: {len(final_links)}")
 
 if __name__ == "__main__":
     main()
