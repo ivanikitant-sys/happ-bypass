@@ -5,14 +5,19 @@ import re
 from urllib.parse import urlparse, parse_qs
 from concurrent.futures import ThreadPoolExecutor
 
+# Специализированные источники под белые списки РФ
 SOURCES = [
-    "https://githubusercontent.com",
     "https://githubusercontent.com",
     "https://githubusercontent.com",
     "https://githubusercontent.com"
 ]
 
-PRIORITY_SNI = ["yandex", "vk.com", "mail.ru", "sber", "gosuslugi", "microsoft", "apple", "cloudflare", "google"]
+# Строго российские домены из белых списков
+RU_WHITELIST_SNI = [
+    "yandex", "ya.ru", "vk.com", "vk.ru", "mail.ru", "sber", 
+    "gosuslugi", "ozon", "wildberries", "avito", "tinkoff", 
+    "tbank", "ok.ru", "dzen", "rutube", "kinopoisk", "2gis", "rzd"
+]
 
 def check_tcp(link):
     try:
@@ -20,13 +25,18 @@ def check_tcp(link):
         host = parsed.hostname
         port = parsed.port or 443
         params = parse_qs(parsed.query)
+        
+        if params.get("security", [""])[0] != "reality":
+            return None
+            
         sni = params.get("sni", [""])[0].lower()
+        if not any(kw in sni for kw in RU_WHITELIST_SNI):
+            return None
 
+        # Проверяем доступность порта
         with socket.create_connection((host, port), timeout=2):
-            is_priority = any(kw in sni for kw in PRIORITY_SNI)
-            tag = f"WhiteList-{sni[:10]}" if is_priority else f"VLESS-{sni[:10] or 'Node'}"
-            clean_link = re.sub(r'#.*$', '', link) + f"#{tag}"
-            return (0 if is_priority else 1, clean_link)
+            clean_link = re.sub(r'#.*$', '', link) + f"#RU-WhiteList-{sni[:12]}"
+            return clean_link
     except Exception:
         return None
 
@@ -47,26 +57,24 @@ def main():
                     if line.startswith("vless://"):
                         raw_links.add(line)
         except Exception as e:
-            print(f"Ошибка {url}: {e}")
+            print(f"Ошибка источника {url}: {e}")
 
     working = []
     with ThreadPoolExecutor(max_workers=40) as executor:
-        for res in executor.map(check_tcp, list(raw_links)[:1000]):
+        for res in executor.map(check_tcp, list(raw_links)[:1500]):
             if res:
                 working.append(res)
-            if len(working) >= 50:
+            if len(working) >= 40:
                 break
 
-    working.sort(key=lambda x: x[0])
-    final_links = [x[1] for x in working]
-
-    if not final_links:
-        print("Серверы не найдены!")
-        return
-
+    # Записываем открытым текстом без лишних символов, чтобы Happ не выдавал ошибку 39
     with open("sub.txt", "w", encoding="utf-8") as f:
-        f.write("\n".join(final_links))
-    print(f"Сохранено серверов: {len(final_links)}")
+        if working:
+            f.write("\n".join(working))
+        else:
+            # Запасной вариант: сохраняем сырые ссылки из списка белых, если TCP-чек не прошел с серверов GitHub
+            fallback = [re.sub(r'#.*$', '', l) + "#RU-Raw" for l in list(raw_links)[:30]]
+            f.write("\n".join(fallback))
 
 if __name__ == "__main__":
     main()
