@@ -5,7 +5,6 @@ import re
 from urllib.parse import urlparse, parse_qs
 from concurrent.futures import ThreadPoolExecutor
 
-# Рабочие открытые источники
 SOURCES = [
     "https://githubusercontent.com",
     "https://githubusercontent.com",
@@ -25,7 +24,7 @@ def check_tcp(link):
 
         with socket.create_connection((host, port), timeout=2):
             is_priority = any(kw in sni for kw in PRIORITY_SNI)
-            tag = f"RU-WhiteList-{sni[:10]}" if is_priority else f"VLESS-{sni[:10] or 'Node'}"
+            tag = f"WhiteList-{sni[:10]}" if is_priority else f"VLESS-{sni[:10] or 'Node'}"
             clean_link = re.sub(r'#.*$', '', link) + f"#{tag}"
             return (0 if is_priority else 1, clean_link)
     except Exception:
@@ -58,7 +57,6 @@ def main():
             if len(working) >= 50:
                 break
 
-    # Сортируем: сначала серверы с белыми списками, потом остальные
     working.sort(key=lambda x: x[0])
     final_links = [x[1] for x in working]
 
@@ -66,12 +64,8 @@ def main():
         print("Серверы не найдены!")
         return
 
-    header = "#profile-title: Auto-VPN-RU\n#profile-update-interval: 3\n"
-    payload = header + "\n".join(final_links)
-    encoded = base64.b64encode(payload.encode('utf-8')).decode('utf-8')
-
     with open("sub.txt", "w", encoding="utf-8") as f:
-        f.write(encoded)
+        f.write("\n".join(final_links))
     print(f"Сохранено серверов: {len(final_links)}")
 
 if __name__ == "__main__":
